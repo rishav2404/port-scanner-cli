@@ -1,4 +1,3 @@
-use core::str;
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::sync::mpsc::{Sender, channel};
@@ -8,7 +7,6 @@ use std::{io, thread}; // -> pull args from command line
 const MAX: u16 = 65535;
 
 struct Arguments {
-  flag: String,
   ipaddr: IpAddr,
   threads: u16,
 }
@@ -21,38 +19,44 @@ impl Arguments {
       return Err("too many arguments");
     }
 
-    let f = argus[1].clone();
+    let f = &argus[1];
 
-    if let Ok(ipaddr) = IpAddr::from_str(&f) {
+    // case: only IP is passed (eg: [cargo run -- 192.168.1.1])
+    if let Ok(ipaddr) = IpAddr::from_str(f) {
+      if argus.len() != 2 {
+        return Err("too many arguments");
+      }
       Ok(Arguments {
-        flag: String::from(""),
         ipaddr,
-        threads: 4,
+        threads: 4, // taking default 4 threads
       })
     } else {
-      let flag = argus[1].clone();
-      if flag.contains("-h") || flag.contains("-help") && argus.len() == 2 {
+      // case: when help is asked
+      let flag = f.as_str();
+      let is_help = matches!(flag, "-h" | "-help" | "--help");
+      if is_help && argus.len() == 2 {
         println!(
-          "Usage: -j to select how many threads you want
-              \r\n      -h or --help to show this message"
+          "Usage: [OPTIONS] <IPADDR>
+          \nOptions:
+          \n  -j <THREADS>    Select how many threads you want
+          \n  -h, --help      Show this message"
         );
         Err("help")
-      } else if flag.contains("-h") || flag.contains("-help") {
+      } else if is_help {
         Err("too many arguments")
-      } else if flag.contains("-j") {
+      } else if flag == "-j" {
+        if argus.len() < 4 {
+          return Err("not enough arguments");
+        }
         let ipaddr = match IpAddr::from_str(&argus[3]) {
           Ok(s) => s,
-          Err(_) => return Err("not a valid IPAddr; must be IPv4 or IPv6"),
+          Err(_) => return Err("not a valid IPAddr; must contain a valid IPv4 or IPv6"),
         };
         let threads = match argus[2].parse::<u16>() {
           Ok(s) => s,
           Err(_) => return Err("failed to parse thread number"),
         };
-        Ok(Arguments {
-          flag,
-          ipaddr,
-          threads,
-        })
+        Ok(Arguments { ipaddr, threads })
       } else {
         Err("Invalid syntax")
       }
@@ -64,16 +68,13 @@ fn scan(tx: Sender<u16>, start_port: u16, addr: IpAddr, num_threads: u16) {
   let mut port = start_port + 1;
   loop {
     let address = SocketAddr::from((addr, port));
-    match TcpStream::connect(address) {
-      Ok(_) => {
-        println!(".");
-        io::stdout().flush().unwrap();
-        tx.send(port).unwrap();
-      }
-      Err(_) => {}
+    if TcpStream::connect(address).is_ok() {
+      print!(".");
+      io::stdout().flush().unwrap();
+      tx.send(port).unwrap();
     }
 
-    if (MAX - port) <= num_threads {
+    if (MAX - port) < num_threads {
       break;
     }
     port += num_threads;
@@ -88,7 +89,7 @@ fn main() {
       process::exit(0);
     } else {
       eprintln!("{} program parsing arguments: {}", program, err);
-      process::exit(0);
+      process::exit(1);
     }
   });
 
@@ -108,7 +109,7 @@ fn main() {
   for p in rx {
     out.push(p);
   }
-  println!("");
+  println!();
   out.sort();
 
   for v in out {
