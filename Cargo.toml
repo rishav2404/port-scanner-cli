@@ -1,5 +1,5 @@
 [package]
-name = "port_sniffer"
+name = "port-scanner-cli"
 version = "0.1.0"
 edition = "2024"
 
